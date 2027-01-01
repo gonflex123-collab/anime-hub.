@@ -36,7 +36,7 @@ let allEpisodesCache = [];
 
 function setActivePill(mode) {
   currentMode = mode;
-  Object.entries(pills).forEach(([k, el]) => el.classList.toggle('active', k === mode));
+  Object.entries(pills).forEach(([k, el]) => el?.classList.toggle('active', k === mode));
 }
 
 async function fetchJson(url, options = {}, timeoutMs = 12000) {
@@ -154,7 +154,7 @@ function renderEpisodesFiltered(filterText = '') {
       )
     : allEpisodesCache;
 
-  epCountEl.textContent = allEpisodesCache.length;
+  if (epCountEl) epCountEl.textContent = String(allEpisodesCache.length);
   if (!list.length) {
     episodesList.innerHTML = '<div class="ep-item">لا توجد حلقات مطابقة للفلتر.</div>';
     return;
@@ -170,75 +170,90 @@ function renderEpisodesFiltered(filterText = '') {
   `).join('');
 }
 
-async function fetchAllJikanEpisodes(idMal) {
-  const collected = [];
+async function fetchAllJikanEpisodesPartialSafe(idMal) {
+  const byNum = new Map();
   let page = 1;
   let hasNext = true;
-  const maxPages = 15; // حماية من الأنميات الطويلة جداً مثل One Piece
+  const maxPages = 20;
 
   while (hasNext && page <= maxPages) {
-    const res = await fetchJson(`${JIKAN_URL}/anime/${idMal}/episodes?page=${page}`, {}, 10000);
-    const data = res?.data || [];
-    for (const ep of data) {
-      collected.push({
-        number: ep.mal_id,
-        title: ep.title || '',
-        aired: ep.aired ? String(ep.aired).slice(0, 10) : '',
-        url: ep.url || '',
-        isNew: false
-      });
+    try {
+      const res = await fetchJson(`${JIKAN_URL}/anime/${idMal}/episodes?page=${page}`, {}, 9000);
+      const data = res?.data || [];
+      if (!data.length) break;
+      for (const ep of data) {
+        const num = Number(ep.mal_id);
+        if (!Number.isFinite(num)) continue;
+        byNum.set(num, {
+          number: num,
+          title: ep.title || '',
+          aired: ep.aired ? String(ep.aired).slice(0, 10) : '',
+          url: ep.url || '',
+          isNew: false
+        });
+      }
+      hasNext = Boolean(res?.pagination?.has_next_page);
+      page += 1;
+      if (hasNext) await new Promise(r => setTimeout(r, 450));
+    } catch {
+      // لا نسقط الحلقات التي تم جلبها بالفعل؛ نكتفي بما وصل
+      break;
     }
-    hasNext = Boolean(res?.pagination?.has_next_page);
-    page += 1;
-    if (hasNext) await new Promise(r => setTimeout(r, 350));
   }
-  return collected;
+  return Array.from(byNum.values());
 }
 
 async function loadAllEpisodes(item) {
   allEpisodesCache = [];
-  epFilterInput.value = '';
-  epCountEl.textContent = '...';
+  if (epFilterInput) epFilterInput.value = '';
+  if (epCountEl) epCountEl.textContent = '...';
   episodesList.innerHTML = '<div class="ep-item">جاري سحب جميع الحلقات...</div>';
 
+  const merged = new Map();
+
   if (item.idMal) {
-    try {
-      const eps = await fetchAllJikanEpisodes(item.idMal);
-      if (eps.length) {
-        eps.sort((a, b) => b.number - a.number); // الأحدث أولاً مع بقاء القديمة كلها
-        eps[0].isNew = true;
-        allEpisodesCache = eps;
-        renderEpisodesFiltered();
-        return;
+    const jikanEps = await fetchAllJikanEpisodesPartialSafe(item.idMal);
+    for (const ep of jikanEps) merged.set(ep.number, ep);
+  }
+
+  if (Array.isArray(item.streamingEpisodes) && item.streamingEpisodes.length) {
+    item.streamingEpisodes.forEach((ep, i) => {
+      const num = item.streamingEpisodes.length - i;
+      if (!merged.has(num)) {
+        merged.set(num, {
+          number: num,
+          title: `${ep.title || 'حلقة'} (${ep.site || 'رسمي'})`,
+          aired: '',
+          url: ep.url || '',
+          isNew: false
+        });
       }
-    } catch {
-      // ننتقل إلى الاحتياطي
+    });
+  }
+
+  const expectedMax = Math.min(
+    Math.max(
+      Number(item.latestEpisodeNum) || 0,
+      typeof item.episodes === 'number' ? item.episodes : 0
+    ),
+    400
+  );
+
+  for (let n = 1; n <= expectedMax; n += 1) {
+    if (!merged.has(n)) {
+      merged.set(n, { number: n, title: 'حلقة متاحة', aired: '', url: item.url || '', isNew: false });
     }
   }
 
-  if (item.streamingEpisodes?.length) {
-    allEpisodesCache = item.streamingEpisodes.map((ep, i) => ({
-      number: item.streamingEpisodes.length - i,
-      title: `${ep.title || 'حلقة'} (${ep.site || 'رسمي'})`,
-      aired: '',
-      url: ep.url || '',
-      isNew: i === 0
-    }));
-    renderEpisodesFiltered();
+  const list = Array.from(merged.values()).sort((a, b) => b.number - a.number);
+  if (!list.length) {
+    episodesList.innerHTML = '<div class="ep-item">لا توجد حلقات مفهرسة حالياً لهذا العمل.</div>';
     return;
   }
 
-  const count = typeof item.episodes === 'number' && item.episodes > 0 ? Math.min(item.episodes, 300) : 0;
-  if (count > 0) {
-    allEpisodesCache = Array.from({ length: count }, (_, idx) => {
-      const num = count - idx;
-      return { number: num, title: 'حلقة مفهرسة', aired: '', url: item.url, isNew: idx === 0 };
-    });
-    renderEpisodesFiltered();
-    return;
-  }
-
-  episodesList.innerHTML = '<div class="ep-item">لا توجد حلقات مفهرسة حالياً لهذا العمل.</div>';
+  list[0].isNew = true;
+  allEpisodesCache = list;
+  renderEpisodesFiltered();
 }
 
 async function openDetails(item) {
@@ -400,17 +415,17 @@ async function searchAnime() {
   }
 }
 
-document.getElementById('searchBtn').addEventListener('click', searchAnime);
-searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') searchAnime(); });
-pills.season.addEventListener('click', () => { daySelect.value = ''; loadFeed('season'); });
-pills.latest.addEventListener('click', () => { daySelect.value = ''; loadFeed('latest'); });
-pills.trending.addEventListener('click', () => { daySelect.value = ''; loadFeed('trending'); });
-pills.top.addEventListener('click', () => { daySelect.value = ''; loadFeed('top'); });
-document.getElementById('retryBtn').addEventListener('click', () => loadFeed(currentMode));
-daySelect.addEventListener('change', e => loadScheduleByDay(e.target.value));
-epFilterInput.addEventListener('input', e => renderEpisodesFiltered(e.target.value));
-document.getElementById('closeModal').addEventListener('click', closeDetails);
-modal.addEventListener('click', e => { if (e.target === modal) closeDetails(); });
+document.getElementById('searchBtn')?.addEventListener('click', searchAnime);
+searchInput?.addEventListener('keydown', e => { if (e.key === 'Enter') searchAnime(); });
+pills.season?.addEventListener('click', () => { daySelect.value = ''; loadFeed('season'); });
+pills.latest?.addEventListener('click', () => { daySelect.value = ''; loadFeed('latest'); });
+pills.trending?.addEventListener('click', () => { daySelect.value = ''; loadFeed('trending'); });
+pills.top?.addEventListener('click', () => { daySelect.value = ''; loadFeed('top'); });
+document.getElementById('retryBtn')?.addEventListener('click', () => loadFeed(currentMode));
+daySelect?.addEventListener('change', e => loadScheduleByDay(e.target.value));
+epFilterInput?.addEventListener('input', e => renderEpisodesFiltered(e.target.value));
+document.getElementById('closeModal')?.addEventListener('click', closeDetails);
+modal?.addEventListener('click', e => { if (e.target === modal) closeDetails(); });
 
 window.addEventListener('error', e => renderError(`خطأ في المتصفح: ${e.message}`));
 loadFeed('season');
