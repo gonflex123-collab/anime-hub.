@@ -373,3 +373,23 @@ select, .ghost-btn {
   color: #050811;
   background: linear-gradient(135deg, var(--accent-2), #a78bfa);
 }
+
+.local-player {
+  width: 100%;
+  border-radius: 14px;
+  background: #000;
+  border: 1px solid var(--border);
+  margin: 12px 0;
+}
+
+.ep-play-btn {
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(34, 211, 238, 0.4);
+  background: rgba(34, 211, 238, 0.14);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
