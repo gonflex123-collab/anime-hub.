@@ -1,4 +1,4 @@
-const API_BASE = 'https://api.jikan.moe/v4';
+const ANILIST_URL = 'https://graphql.anilist.co';
 
 const grid = document.getElementById('animeGrid');
 const statusText = document.getElementById('statusText');
@@ -12,15 +12,46 @@ const modalSynopsis = document.getElementById('modalSynopsis');
 const modalOfficialLink = document.getElementById('modalOfficialLink');
 const trailerWrap = document.getElementById('trailerWrap');
 
-async function fetchJson(url) {
-  const res = await fetch(url);
-  if (res.status === 429) {
-    throw new Error('تم تجاوز حد الطلبات المؤقت لـ API، انتظر ثانية ثم أعد المحاولة.');
+const DAYS_MAP = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6
+};
+
+async function fetchAniList(query, variables = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(ANILIST_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ query, variables }),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      throw new Error(`تعذر جلب البيانات من AniList (رمز ${res.status}).`);
+    }
+    const json = await res.json();
+    if (json.errors?.length) {
+      throw new Error(json.errors[0].message || 'حدث خطأ في استعلام البيانات.');
+    }
+    return json.data;
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error('انتهت مهلة الاتصال. تأكد من الإنترنت وجرب مرة أخرى.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res.ok) {
-    throw new Error('تعذر جلب البيانات حالياً.');
-  }
-  return res.json();
+}
+
+function getTitle(media) {
+  return media.title?.english || media.title?.romaji || media.title?.native || 'بدون عنوان';
 }
 
 function renderAnime(list, label) {
@@ -32,38 +63,43 @@ function renderAnime(list, label) {
     return;
   }
 
-  for (const anime of list) {
+  for (const media of list) {
     const card = document.createElement('article');
     card.className = 'card';
-    const imgSrc = anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url || '';
-    const score = anime.score ?? 'N/A';
-    const episodes = anime.episodes ?? 'مستمر';
+    const title = getTitle(media);
+    const imgSrc = media.coverImage?.large || media.coverImage?.medium || '';
+    const score = media.averageScore ? (media.averageScore / 10).toFixed(1) : 'N/A';
+    const episodes = media.episodes ?? 'مستمر';
 
     card.innerHTML = `
-      <img src="${imgSrc}" alt="${anime.title}" loading="lazy" />
+      <img src="${imgSrc}" alt="${title}" loading="lazy" />
       <div class="card-body">
-        <h3 class="card-title">${anime.title}</h3>
+        <h3 class="card-title">${title}</h3>
         <div class="meta">التقييم: ${score} · الحلقات: ${episodes}</div>
       </div>
     `;
 
-    card.addEventListener('click', () => openDetails(anime));
+    card.addEventListener('click', () => openDetails(media));
     grid.appendChild(card);
   }
 }
 
-function openDetails(anime) {
-  modalTitle.textContent = anime.title;
-  const studios = (anime.studios || []).map(s => s.name).join(', ') || 'غير محدد';
-  const broadcast = anime.broadcast?.string || 'غير محدد';
-  modalMeta.textContent = `النوع: ${anime.type || '-'} | الاستوديو: ${studios} | موعد العرض: ${broadcast}`;
-  modalSynopsis.textContent = anime.synopsis || 'الملخص غير متوفر حالياً.';
-  modalOfficialLink.href = anime.url;
+function openDetails(media) {
+  modalTitle.textContent = getTitle(media);
+  const studios = (media.studios?.nodes || []).map(s => s.name).join(', ') || 'غير محدد';
+  const nextEp = media.nextAiringEpisode
+    ? `الحلقة ${media.nextAiringEpisode.episode} بعد ${Math.max(0, Math.round((media.nextAiringEpisode.airingAt * 1000 - Date.now()) / 3600000))} ساعة`
+    : 'غير محدد';
+  modalMeta.textContent = `النوع: ${media.format || '-'} | الاستوديو: ${studios} | الحلقة القادمة: ${nextEp}`;
 
-  const embedUrl = anime.trailer?.embed_url;
-  if (embedUrl) {
+  const cleanDesc = (media.description || 'الملخص غير متوفر حالياً.').replace(/<[^>]+>/g, '');
+  modalSynopsis.textContent = cleanDesc;
+  modalOfficialLink.href = media.siteUrl || '#';
+  modalOfficialLink.textContent = 'فتح صفحة الأنمي الرسمية (AniList)';
+
+  if (media.trailer?.site === 'youtube' && media.trailer?.id) {
     trailerWrap.style.display = 'block';
-    trailerWrap.innerHTML = `<iframe src="${embedUrl}" allowfullscreen loading="lazy"></iframe>`;
+    trailerWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${media.trailer.id}" allowfullscreen loading="lazy"></iframe>`;
   } else {
     trailerWrap.style.display = 'none';
     trailerWrap.innerHTML = '';
@@ -79,11 +115,34 @@ function closeDetails() {
   trailerWrap.innerHTML = '';
 }
 
+const MEDIA_FIELDS = `
+  id
+  siteUrl
+  title { romaji english native }
+  coverImage { large medium }
+  averageScore
+  episodes
+  format
+  description(asHtml: false)
+  studios(isMain: true) { nodes { name } }
+  trailer { id site }
+  nextAiringEpisode { episode airingAt }
+`;
+
 async function loadSeasonNow() {
   statusText.textContent = 'جاري تحميل أنميات الموسم الحالي...';
+  const query = `
+    query {
+      Page(page: 1, perPage: 24) {
+        media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC) {
+          ${MEDIA_FIELDS}
+        }
+      }
+    }
+  `;
   try {
-    const json = await fetchJson(`${API_BASE}/seasons/now?limit=24`);
-    renderAnime(json.data || [], 'أنميات الموسم الحالي');
+    const data = await fetchAniList(query);
+    renderAnime(data?.Page?.media || [], 'الأنميات المستمرة حالياً');
   } catch (err) {
     statusText.textContent = err.message;
   }
@@ -94,9 +153,18 @@ async function searchAnime() {
   if (!q) return;
   daySelect.value = '';
   statusText.textContent = `جاري البحث عن "${q}"...`;
+  const query = `
+    query ($search: String) {
+      Page(page: 1, perPage: 24) {
+        media(type: ANIME, search: $search, sort: SEARCH_MATCH) {
+          ${MEDIA_FIELDS}
+        }
+      }
+    }
+  `;
   try {
-    const json = await fetchJson(`${API_BASE}/anime?q=${encodeURIComponent(q)}&limit=24`);
-    renderAnime(json.data || [], `نتائج البحث عن "${q}"`);
+    const data = await fetchAniList(query, { search: q });
+    renderAnime(data?.Page?.media || [], `نتائج البحث عن "${q}"`);
   } catch (err) {
     statusText.textContent = err.message;
   }
@@ -104,10 +172,28 @@ async function searchAnime() {
 
 async function loadScheduleByDay(day) {
   if (!day) return;
+  const targetDay = DAYS_MAP[day];
   statusText.textContent = `جاري تحميل جدول يوم ${day}...`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const weekLaterSec = nowSec + 7 * 24 * 3600;
+  const query = `
+    query ($start: Int, $end: Int) {
+      Page(page: 1, perPage: 50) {
+        airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
+          airingAt
+          media {
+            ${MEDIA_FIELDS}
+          }
+        }
+      }
+    }
+  `;
   try {
-    const json = await fetchJson(`${API_BASE}/schedules?filter=${encodeURIComponent(day)}&limit=24`);
-    renderAnime(json.data || [], `جدول حلقات يوم ${day}`);
+    const data = await fetchAniList(query, { start: nowSec, end: weekLaterSec });
+    const filtered = (data?.Page?.airingSchedules || [])
+      .filter(s => new Date(s.airingAt * 1000).getDay() === targetDay)
+      .map(s => s.media);
+    renderAnime(filtered, `جدول حلقات يوم ${day}`);
   } catch (err) {
     statusText.textContent = err.message;
   }
