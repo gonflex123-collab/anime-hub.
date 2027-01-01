@@ -3,54 +3,85 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>مكتبة ومواعيد الأنمي الرسمية</title>
-  <link rel="stylesheet" href="style.css" />
+  <title>SOLO HUB — مكتبة الأنمي الرسمية</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
-  <header>
-    <h1>مكتبة ومواعيد الأنمي الرسمية</h1>
-    <p class="subtitle">بيانات تلقائية عبر Jikan API — بحث في التاريخ، مواعيد الحلقات، وتريلرات رسمية</p>
+  <div class="ambient-bg" aria-hidden="true"></div>
 
-    <div class="controls">
-      <input type="text" id="searchInput" placeholder="ابحث عن أنمي (مثال: Frieren, Attack on Titan)..." />
-      <button id="searchBtn">بحث</button>
-      <button class="ghost" id="seasonBtn">الموسم الحالي</button>
-    </div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <div class="brand-name">SOLO HUB</div>
+          <div class="brand-sub">اكتشاف الأنمي · مواعيد · تريلرات رسمية</div>
+        </div>
+      </div>
 
-    <div class="controls">
-      <select id="daySelect" aria-label="اختر يوم العرض">
-        <option value="">جدول الحلقات الأسبوعي (اختر يوماً)</option>
-        <option value="monday">الإثنين</option>
-        <option value="tuesday">الثلاثاء</option>
-        <option value="wednesday">الأربعاء</option>
-        <option value="thursday">الخميس</option>
-        <option value="friday">الجمعة</option>
-        <option value="saturday">السبت</option>
-        <option value="sunday">الأحد</option>
-      </select>
+      <div class="nav-pills">
+        <button class="pill active" id="seasonBtn" type="button">الموسم الحالي</button>
+        <button class="pill" id="trendingBtn" type="button">الأكثر رواجاً</button>
+        <button class="pill" id="topBtn" type="button">الأعلى تقييماً</button>
+      </div>
     </div>
   </header>
 
-  <main>
-    <div class="status" id="statusText"></div>
+  <section class="hero">
+    <div class="hero-inner">
+      <h1>اكتشف أحدث الأنميات بواجهة <span>فائقة السرعة</span></h1>
+      <p>بيانات مباشرة من AniList مع احتياطي Kitsu وتجربة تصفح داكنة مصممة للموبايل والكمبيوتر.</p>
+
+      <div class="search-box">
+        <input type="text" id="searchInput" placeholder="ابحث عن أنمي (Solo Leveling, Black Clover, Frieren)..." autocomplete="off" />
+        <button id="searchBtn" type="button">بحث</button>
+      </div>
+
+      <div class="filter-row">
+        <select id="daySelect" aria-label="اختر يوم العرض">
+          <option value="">جدول العرض الأسبوعي (الكل)</option>
+          <option value="monday">الإثنين</option>
+          <option value="tuesday">الثلاثاء</option>
+          <option value="wednesday">الأربعاء</option>
+          <option value="thursday">الخميس</option>
+          <option value="friday">الجمعة</option>
+          <option value="saturday">السبت</option>
+          <option value="sunday">الأحد</option>
+        </select>
+        <button class="ghost-btn" id="retryBtn" type="button">إعادة تحميل</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="container">
+    <div class="status-bar">
+      <div class="status" id="statusText">جاري التهيئة...</div>
+      <div class="source-badge" id="sourceBadge">AUTO</div>
+    </div>
+
     <div class="grid" id="animeGrid"></div>
   </main>
 
   <div class="modal" id="detailModal" aria-hidden="true">
     <div class="modal-content">
       <div class="modal-top">
-        <h2 id="modalTitle" style="margin:0;"></h2>
-        <button class="close-btn" id="closeModal">إغلاق</button>
+        <div>
+          <h2 id="modalTitle"></h2>
+          <p id="modalMeta" class="modal-meta"></p>
+        </div>
+        <button class="close-btn" id="closeModal" type="button">✕</button>
       </div>
-      <p id="modalMeta" style="color:#94a3b8; font-size:0.9rem;"></p>
       <div class="trailer-wrap" id="trailerWrap" style="display:none;"></div>
-      <p id="modalSynopsis" style="line-height:1.7;"></p>
+      <p id="modalSynopsis" class="modal-synopsis"></p>
       <a class="official-link" id="modalOfficialLink" href="#" target="_blank" rel="noopener noreferrer">
-        فتح صفحة الأنمي الرسمية (MyAnimeList)
+        فتح الصفحة الرسمية ↗
       </a>
     </div>
   </div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

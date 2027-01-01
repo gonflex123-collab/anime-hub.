@@ -3,6 +3,7 @@ const KITSU_URL = 'https://kitsu.io/api/edge';
 
 const grid = document.getElementById('animeGrid');
 const statusText = document.getElementById('statusText');
+const sourceBadge = document.getElementById('sourceBadge');
 const searchInput = document.getElementById('searchInput');
 const daySelect = document.getElementById('daySelect');
 
@@ -13,14 +14,22 @@ const modalSynopsis = document.getElementById('modalSynopsis');
 const modalOfficialLink = document.getElementById('modalOfficialLink');
 const trailerWrap = document.getElementById('trailerWrap');
 
-function showError(msg) {
-  statusText.textContent = msg;
-  grid.innerHTML = `<p style="color:#f87171;">${msg}</p>`;
+const pills = {
+  season: document.getElementById('seasonBtn'),
+  trending: document.getElementById('trendingBtn'),
+  top: document.getElementById('topBtn')
+};
+
+let currentMode = 'season';
+
+function setActivePill(mode) {
+  currentMode = mode;
+  Object.entries(pills).forEach(([k, el]) => el.classList.toggle('active', k === mode));
 }
 
-async function fetchWithTimeout(url, options = {}, ms = 12000) {
+async function fetchJson(url, options = {}, timeoutMs = 10000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, { ...options, signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -30,21 +39,56 @@ async function fetchWithTimeout(url, options = {}, ms = 12000) {
   }
 }
 
-function renderCards(items, label) {
+function mapAniList(list) {
+  return (list || []).map(m => ({
+    title: m.title?.english || m.title?.romaji || m.title?.native || 'بدون عنوان',
+    img: m.coverImage?.large || m.coverImage?.medium || '',
+    score: m.averageScore ? (m.averageScore / 10).toFixed(1) : 'N/A',
+    episodes: m.episodes ?? 'مستمر',
+    meta: `النوع: ${m.format || '-'} · الاستوديو: ${(m.studios?.nodes || []).map(s => s.name).join(', ') || '-'}`,
+    synopsis: (m.description || '').replace(/<[^>]+>/g, ''),
+    url: m.siteUrl || '#',
+    youtubeId: m.trailer?.site === 'youtube' ? m.trailer?.id : ''
+  }));
+}
+
+function mapKitsu(list) {
+  return (list || []).map(d => {
+    const a = d.attributes || {};
+    return {
+      title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'بدون عنوان',
+      img: a.posterImage?.large || a.posterImage?.medium || '',
+      score: a.averageRating ? (Number(a.averageRating) / 10).toFixed(1) : 'N/A',
+      episodes: a.episodeCount ?? 'مستمر',
+      meta: `النوع: ${a.showType || '-'} · الحالة: ${a.status || '-'}`,
+      synopsis: a.synopsis || '',
+      url: `https://kitsu.app/anime/${d.id}`,
+      youtubeId: a.youtubeVideoId || ''
+    };
+  });
+}
+
+function renderCards(items, label, source) {
+  sourceBadge.textContent = source;
   statusText.textContent = `${label} (${items.length} نتيجة)`;
   grid.innerHTML = '';
+
   if (!items.length) {
-    grid.innerHTML = '<p>لا توجد نتائج مطابقة.</p>';
+    grid.innerHTML = '<div class="error-box">لا توجد نتائج مطابقة.</div>';
     return;
   }
+
   for (const item of items) {
     const card = document.createElement('article');
     card.className = 'card';
     card.innerHTML = `
-      <img src="${item.img}" alt="${item.title}" loading="lazy" />
+      <div class="card-poster">
+        <img src="${item.img}" alt="${item.title}" loading="lazy" />
+        <span class="score-tag">★ ${item.score}</span>
+      </div>
       <div class="card-body">
         <h3 class="card-title">${item.title}</h3>
-        <div class="meta">التقييم: ${item.score} · الحلقات: ${item.episodes}</div>
+        <div class="card-meta">الحلقات: ${item.episodes}</div>
       </div>
     `;
     card.addEventListener('click', () => openDetails(item));
@@ -52,10 +96,16 @@ function renderCards(items, label) {
   }
 }
 
+function renderError(message) {
+  sourceBadge.textContent = 'ERROR';
+  statusText.textContent = 'تعذر تحميل البيانات';
+  grid.innerHTML = `<div class="error-box">${message}</div>`;
+}
+
 function openDetails(item) {
   modalTitle.textContent = item.title;
-  modalMeta.textContent = item.meta;
-  modalSynopsis.textContent = item.synopsis || 'الملخص غير متوفر.';
+  modalMeta.textContent = `${item.meta} · التقييم: ${item.score}`;
+  modalSynopsis.textContent = item.synopsis || 'الملخص غير متوفر حالياً.';
   modalOfficialLink.href = item.url || '#';
   if (item.youtubeId) {
     trailerWrap.style.display = 'block';
@@ -74,86 +124,69 @@ function closeDetails() {
   trailerWrap.innerHTML = '';
 }
 
-function mapAniList(list) {
-  return (list || []).map(m => ({
-    title: m.title?.english || m.title?.romaji || m.title?.native || 'بدون عنوان',
-    img: m.coverImage?.large || m.coverImage?.medium || '',
-    score: m.averageScore ? (m.averageScore / 10).toFixed(1) : 'N/A',
-    episodes: m.episodes ?? 'مستمر',
-    meta: `النوع: ${m.format || '-'} | الاستوديو: ${(m.studios?.nodes || []).map(s => s.name).join(', ') || '-'}`,
-    synopsis: (m.description || '').replace(/<[^>]+>/g, ''),
-    url: m.siteUrl || '#',
-    youtubeId: m.trailer?.site === 'youtube' ? m.trailer?.id : ''
-  }));
-}
-
-function mapKitsu(list) {
-  return (list || []).map(d => {
-    const a = d.attributes || {};
-    return {
-      title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'بدون عنوان',
-      img: a.posterImage?.large || a.posterImage?.medium || '',
-      score: a.averageRating ? (Number(a.averageRating) / 10).toFixed(1) : 'N/A',
-      episodes: a.episodeCount ?? 'مستمر',
-      meta: `النوع: ${a.showType || '-'} | الحالة: ${a.status || '-'}`,
-      synopsis: a.synopsis || '',
-      url: `https://kitsu.app/anime/${d.id}`,
-      youtubeId: a.youtubeVideoId || ''
-    };
+async function queryAniList(filterPart, label) {
+  const query = `query{Page(page:1,perPage:24){media(type:ANIME,${filterPart}){siteUrl title{romaji english native}coverImage{large medium}averageScore episodes format description studios(isMain:true){nodes{name}}trailer{id site}}}}`;
+  const data = await fetchJson(ANILIST_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query })
   });
+  if (data.errors) throw new Error(data.errors[0].message);
+  return { items: mapAniList(data.data?.Page?.media), label };
 }
 
-async function loadSeasonNow() {
-  statusText.textContent = 'جاري تحميل الأنميات الحالية...';
-  const query = `query{Page(page:1,perPage:24){media(type:ANIME,status:RELEASING,sort:POPULARITY_DESC){siteUrl title{romaji english native}coverImage{large medium}averageScore episodes format description studios(isMain:true){nodes{name}}trailer{id site}}}}`;
+async function loadFeed(mode = 'season') {
+  setActivePill(mode);
+  statusText.textContent = 'جاري تحميل القائمة...';
+  const sortMap = {
+    season: ['status:RELEASING,sort:POPULARITY_DESC', 'أنميات الموسم الحالي', `${KITSU_URL}/anime?filter[status]=current&page[limit]=24`],
+    trending: ['sort:TRENDING_DESC', 'الأكثر رواجاً الآن', `${KITSU_URL}/trending/anime?limit=24`],
+    top: ['sort:SCORE_DESC', 'الأعلى تقييماً', `${KITSU_URL}/anime?sort=-averageRating&page[limit]=24`]
+  };
+  const [aniFilter, label, kitsuUrl] = sortMap[mode] || sortMap.season;
+
   try {
-    const data = await fetchWithTimeout(ANILIST_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query })
-    });
-    if (data.errors) throw new Error(data.errors[0].message);
-    renderCards(mapAniList(data.data?.Page?.media), 'الأنميات المستمرة (AniList)');
+    const res = await queryAniList(aniFilter, label);
+    renderCards(res.items, res.label, 'ANILIST');
   } catch (e1) {
     try {
-      const k = await fetchWithTimeout(`${KITSU_URL}/anime?filter[status]=current&page[limit]=24`);
-      renderCards(mapKitsu(k.data), 'الأنميات المستمرة (Kitsu)');
+      const k = await fetchJson(kitsuUrl);
+      const list = Array.isArray(k.data) ? k.data : [];
+      renderCards(mapKitsu(list), label, 'KITSU');
     } catch (e2) {
-      showError(`فشل الاتصال بالمصادر (AniList: ${e1.message} | Kitsu: ${e2.message})`);
+      renderError(`فشل جلب البيانات من المصدرين. السبب: AniList (${e1.message}) / Kitsu (${e2.message}). جرّب إيقاف مانع الإعلانات أو DNS الخاص.`);
     }
   }
 }
 
 async function searchAnime() {
   const q = searchInput.value.trim();
-  if (!q) return;
+  if (!q) return loadFeed(currentMode);
   daySelect.value = '';
   statusText.textContent = `جاري البحث عن "${q}"...`;
-  const query = `query($s:String){Page(page:1,perPage:24){media(type:ANIME,search:$s,sort:SEARCH_MATCH){siteUrl title{romaji english native}coverImage{large medium}averageScore episodes format description studios(isMain:true){nodes{name}}trailer{id site}}}}`;
+  const safeQ = q.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   try {
-    const data = await fetchWithTimeout(ANILIST_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, variables: { s: q } })
-    });
-    if (data.errors) throw new Error(data.errors[0].message);
-    renderCards(mapAniList(data.data?.Page?.media), `نتائج "${q}" (AniList)`);
+    const res = await queryAniList(`search:"${safeQ}",sort:SEARCH_MATCH`, `نتائج "${q}"`);
+    renderCards(res.items, res.label, 'ANILIST');
   } catch (e1) {
     try {
-      const k = await fetchWithTimeout(`${KITSU_URL}/anime?filter[text]=${encodeURIComponent(q)}&page[limit]=24`);
-      renderCards(mapKitsu(k.data), `نتائج "${q}" (Kitsu)`);
+      const k = await fetchJson(`${KITSU_URL}/anime?filter[text]=${encodeURIComponent(q)}&page[limit]=24`);
+      renderCards(mapKitsu(k.data || []), `نتائج "${q}"`, 'KITSU');
     } catch (e2) {
-      showError(`فشل البحث (AniList: ${e1.message} | Kitsu: ${e2.message})`);
+      renderError(`فشل البحث عن "${q}". (${e1.message} / ${e2.message})`);
     }
   }
 }
 
 document.getElementById('searchBtn').addEventListener('click', searchAnime);
 searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') searchAnime(); });
-document.getElementById('seasonBtn').addEventListener('click', () => { daySelect.value = ''; loadSeasonNow(); });
-daySelect.addEventListener('change', () => loadSeasonNow());
+pills.season.addEventListener('click', () => { daySelect.value = ''; loadFeed('season'); });
+pills.trending.addEventListener('click', () => { daySelect.value = ''; loadFeed('trending'); });
+pills.top.addEventListener('click', () => { daySelect.value = ''; loadFeed('top'); });
+document.getElementById('retryBtn').addEventListener('click', () => loadFeed(currentMode));
+daySelect.addEventListener('change', () => loadFeed(currentMode));
 document.getElementById('closeModal').addEventListener('click', closeDetails);
 modal.addEventListener('click', e => { if (e.target === modal) closeDetails(); });
 
-window.addEventListener('error', e => showError(`خطأ في الصفحة: ${e.message}`));
-loadSeasonNow();
+window.addEventListener('error', e => renderError(`خطأ في المتصفح: ${e.message}`));
+loadFeed('season');
