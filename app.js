@@ -165,7 +165,7 @@ function renderEpisodesFiltered(filterText = '') {
       <span class="ep-num">الحلقة ${ep.number}${ep.isNew ? ' · جديد' : ''}</span>
       <div>${ep.title || 'بدون عنوان'}</div>
       ${ep.aired ? `<small style="color:#94a3b8;">${ep.aired}</small>` : ''}
-      ${ep.url ? `<div><a href="${ep.url}" target="_blank" rel="noopener noreferrer" style="color:#22d3ee;font-size:0.75rem;">رابط رسمي ↗</a></div>` : ''}
+      
     </div>
   `).join('');
 }
@@ -188,7 +188,7 @@ async function fetchAllJikanEpisodesPartialSafe(idMal) {
           number: num,
           title: ep.title || '',
           aired: ep.aired ? String(ep.aired).slice(0, 10) : '',
-          url: ep.url || '',
+          url: '',
           isNew: false
         });
       }
@@ -224,7 +224,7 @@ async function loadAllEpisodes(item) {
           number: num,
           title: `${ep.title || 'حلقة'} (${ep.site || 'رسمي'})`,
           aired: '',
-          url: ep.url || '',
+          url: '',
           isNew: false
         });
       }
@@ -241,7 +241,7 @@ async function loadAllEpisodes(item) {
 
   for (let n = 1; n <= expectedMax; n += 1) {
     if (!merged.has(n)) {
-      merged.set(n, { number: n, title: 'حلقة متاحة', aired: '', url: item.url || '', isNew: false });
+      merged.set(n, { number: n, title: 'حلقة متاحة', aired: '', url: '', isNew: false });
     }
   }
 
