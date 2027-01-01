@@ -17,9 +17,12 @@ const modalOfficialLink = document.getElementById('modalOfficialLink');
 const trailerWrap = document.getElementById('trailerWrap');
 const relationsList = document.getElementById('relationsList');
 const episodesList = document.getElementById('episodesList');
+const epCountEl = document.getElementById('epCount');
+const epFilterInput = document.getElementById('epFilter');
 
 const pills = {
   season: document.getElementById('seasonBtn'),
+  latest: document.getElementById('latestEpBtn'),
   trending: document.getElementById('trendingBtn'),
   top: document.getElementById('topBtn')
 };
@@ -29,16 +32,14 @@ const DAYS_MAP = {
 };
 
 let currentMode = 'season';
-let activeAnime = null;
-let epPage = 1;
-let epHasNextPage = false;
+let allEpisodesCache = [];
 
 function setActivePill(mode) {
   currentMode = mode;
   Object.entries(pills).forEach(([k, el]) => el.classList.toggle('active', k === mode));
 }
 
-async function fetchJson(url, options = {}, timeoutMs = 10000) {
+async function fetchJson(url, options = {}, timeoutMs = 12000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -58,10 +59,11 @@ function mapAniList(list) {
     img: m.coverImage?.large || m.coverImage?.medium || '',
     score: m.averageScore ? (m.averageScore / 10).toFixed(1) : 'N/A',
     episodes: m.episodes ?? m.nextAiringEpisode?.episode ?? 'مستمر',
+    latestEpisodeNum: m.nextAiringEpisode ? Math.max(1, m.nextAiringEpisode.episode - 1) : (m.episodes || null),
     meta: `النوع: ${m.format || '-'} · الاستوديو: ${(m.studios?.nodes || []).map(s => s.name).join(', ') || '-'}`,
     airing: m.nextAiringEpisode
       ? `الحلقة القادمة: #${m.nextAiringEpisode.episode} — ${new Date(m.nextAiringEpisode.airingAt * 1000).toLocaleString('ar-EG')}`
-      : 'لا يوجد موعد حلقة قادمة مسجل حالياً',
+      : 'مكتمل أو لا يوجد موعد حلقة قادمة',
     synopsis: (m.description || '').replace(/<[^>]+>/g, ''),
     url: m.siteUrl || '#',
     youtubeId: m.trailer?.site === 'youtube' ? m.trailer?.id : '',
@@ -86,6 +88,7 @@ function mapKitsu(list) {
       img: a.posterImage?.large || a.posterImage?.medium || '',
       score: a.averageRating ? (Number(a.averageRating) / 10).toFixed(1) : 'N/A',
       episodes: a.episodeCount ?? 'مستمر',
+      latestEpisodeNum: a.episodeCount || null,
       meta: `النوع: ${a.showType || '-'} · الحالة: ${a.status || '-'}`,
       airing: `الحالة: ${a.status || 'غير محدد'}`,
       synopsis: a.synopsis || '',
@@ -110,6 +113,7 @@ function renderCards(items, label, source) {
   for (const item of items) {
     const card = document.createElement('article');
     card.className = 'card';
+    const epBadge = item.latestEpisodeNum ? `أحدث حلقة: ${item.latestEpisodeNum}` : `الحلقات: ${item.episodes}`;
     card.innerHTML = `
       <div class="card-poster">
         <img src="${item.img}" alt="${item.title}" loading="lazy" />
@@ -117,7 +121,7 @@ function renderCards(items, label, source) {
       </div>
       <div class="card-body">
         <h3 class="card-title">${item.title}</h3>
-        <div class="card-meta">الحلقات: ${item.episodes}</div>
+        <div class="card-meta">${epBadge}</div>
       </div>
     `;
     card.addEventListener('click', () => openDetails(item));
@@ -142,77 +146,102 @@ async function loadAnimeById(id) {
   return mapAniList([data.data.Media])[0];
 }
 
-function renderEpisodePager(container) {
-  const bar = document.createElement('div');
-  bar.style.cssText = 'grid-column:1/-1;display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px;';
-  bar.innerHTML = `
-    <button type="button" class="rel-chip" id="prevEpPage" ${epPage <= 1 ? 'disabled' : ''}>← الأقدم</button>
-    <span style="font-size:0.8rem;color:#94a3b8;">صفحة الحلقات: ${epPage}</span>
-    <button type="button" class="rel-chip" id="nextEpPage" ${!epHasNextPage ? 'disabled' : ''}>الأحدث →</button>
-  `;
-  container.prepend(bar);
-  bar.querySelector('#prevEpPage')?.addEventListener('click', () => {
-    if (epPage > 1 && activeAnime) loadEpisodes(activeAnime, epPage - 1);
-  });
-  bar.querySelector('#nextEpPage')?.addEventListener('click', () => {
-    if (epHasNextPage && activeAnime) loadEpisodes(activeAnime, epPage + 1);
-  });
+function renderEpisodesFiltered(filterText = '') {
+  const q = filterText.trim().toLowerCase();
+  const list = q
+    ? allEpisodesCache.filter(ep =>
+        String(ep.number).includes(q) || (ep.title || '').toLowerCase().includes(q)
+      )
+    : allEpisodesCache;
+
+  epCountEl.textContent = allEpisodesCache.length;
+  if (!list.length) {
+    episodesList.innerHTML = '<div class="ep-item">لا توجد حلقات مطابقة للفلتر.</div>';
+    return;
+  }
+
+  episodesList.innerHTML = list.map(ep => `
+    <div class="ep-item ${ep.isNew ? 'ep-new' : ''}">
+      <span class="ep-num">الحلقة ${ep.number}${ep.isNew ? ' · جديد' : ''}</span>
+      <div>${ep.title || 'بدون عنوان'}</div>
+      ${ep.aired ? `<small style="color:#94a3b8;">${ep.aired}</small>` : ''}
+      ${ep.url ? `<div><a href="${ep.url}" target="_blank" rel="noopener noreferrer" style="color:#22d3ee;font-size:0.75rem;">رابط رسمي ↗</a></div>` : ''}
+    </div>
+  `).join('');
 }
 
-async function loadEpisodes(item, page = 1) {
-  epPage = page;
-  episodesList.innerHTML = '<div class="ep-item">جاري جلب الحلقات...</div>';
+async function fetchAllJikanEpisodes(idMal) {
+  const collected = [];
+  let page = 1;
+  let hasNext = true;
+  const maxPages = 15; // حماية من الأنميات الطويلة جداً مثل One Piece
+
+  while (hasNext && page <= maxPages) {
+    const res = await fetchJson(`${JIKAN_URL}/anime/${idMal}/episodes?page=${page}`, {}, 10000);
+    const data = res?.data || [];
+    for (const ep of data) {
+      collected.push({
+        number: ep.mal_id,
+        title: ep.title || '',
+        aired: ep.aired ? String(ep.aired).slice(0, 10) : '',
+        url: ep.url || '',
+        isNew: false
+      });
+    }
+    hasNext = Boolean(res?.pagination?.has_next_page);
+    page += 1;
+    if (hasNext) await new Promise(r => setTimeout(r, 350));
+  }
+  return collected;
+}
+
+async function loadAllEpisodes(item) {
+  allEpisodesCache = [];
+  epFilterInput.value = '';
+  epCountEl.textContent = '...';
+  episodesList.innerHTML = '<div class="ep-item">جاري سحب جميع الحلقات...</div>';
 
   if (item.idMal) {
     try {
-      const res = await fetchJson(`${JIKAN_URL}/anime/${item.idMal}/episodes?page=${page}`, {}, 9000);
-      const eps = res?.data || [];
-      epHasNextPage = Boolean(res?.pagination?.has_next_page);
+      const eps = await fetchAllJikanEpisodes(item.idMal);
       if (eps.length) {
-        episodesList.innerHTML = eps.map(ep => `
-          <div class="ep-item">
-            <span class="ep-num">الحلقة ${ep.mal_id}</span>
-            <div>${ep.title || 'بدون عنوان'}</div>
-            ${ep.aired ? `<small style="color:#94a3b8;">${String(ep.aired).slice(0, 10)}</small>` : ''}
-          </div>
-        `).join('');
-        renderEpisodePager(episodesList);
+        eps.sort((a, b) => b.number - a.number); // الأحدث أولاً مع بقاء القديمة كلها
+        eps[0].isNew = true;
+        allEpisodesCache = eps;
+        renderEpisodesFiltered();
         return;
       }
     } catch {
-      // ننتقل للاحتياطي أدناه
+      // ننتقل إلى الاحتياطي
     }
   }
 
   if (item.streamingEpisodes?.length) {
-    epHasNextPage = false;
-    episodesList.innerHTML = item.streamingEpisodes.map((ep, idx) => `
-      <div class="ep-item">
-        <span class="ep-num">حلقة ${idx + 1} (${ep.site || 'رسمي'})</span>
-        <div>${ep.title || 'بدون عنوان'}</div>
-        ${ep.url ? `<a href="${ep.url}" target="_blank" rel="noopener noreferrer" style="color:#22d3ee;font-size:0.75rem;">رابط رسمي ↗</a>` : ''}
-      </div>
-    `).join('');
+    allEpisodesCache = item.streamingEpisodes.map((ep, i) => ({
+      number: item.streamingEpisodes.length - i,
+      title: `${ep.title || 'حلقة'} (${ep.site || 'رسمي'})`,
+      aired: '',
+      url: ep.url || '',
+      isNew: i === 0
+    }));
+    renderEpisodesFiltered();
     return;
   }
 
-  if (typeof item.episodes === 'number' && item.episodes > 0) {
-    epHasNextPage = false;
-    const total = Math.min(item.episodes, 100);
-    episodesList.innerHTML = Array.from({ length: total }, (_, i) => `
-      <div class="ep-item"><span class="ep-num">الحلقة ${i + 1}</span></div>
-    `).join('');
+  const count = typeof item.episodes === 'number' && item.episodes > 0 ? Math.min(item.episodes, 300) : 0;
+  if (count > 0) {
+    allEpisodesCache = Array.from({ length: count }, (_, idx) => {
+      const num = count - idx;
+      return { number: num, title: 'حلقة مفهرسة', aired: '', url: item.url, isNew: idx === 0 };
+    });
+    renderEpisodesFiltered();
     return;
   }
 
-  episodesList.innerHTML = '<div class="ep-item">لا تتوفر قائمة حلقات مفهرسة حالياً.</div>';
+  episodesList.innerHTML = '<div class="ep-item">لا توجد حلقات مفهرسة حالياً لهذا العمل.</div>';
 }
 
 async function openDetails(item) {
-  activeAnime = item;
-  epPage = 1;
-  epHasNextPage = false;
-
   modalTitle.textContent = item.title;
   modalMeta.textContent = `${item.meta} · التقييم: ${item.score}`;
   modalAiring.textContent = item.airing || '';
@@ -235,7 +264,7 @@ async function openDetails(item) {
       btn.className = 'rel-chip';
       btn.textContent = `${rel.relationType}: ${rel.title}`;
       btn.addEventListener('click', async () => {
-        relationsList.innerHTML = '<div class="ep-item">جاري فتح الجزء...</div>';
+        relationsList.innerHTML = '<div class="ep-item">جاري فتح الموسم...</div>';
         const full = await loadAnimeById(rel.id);
         if (full) openDetails(full);
       });
@@ -247,7 +276,7 @@ async function openDetails(item) {
 
   modal.classList.add('open');
   modal.setAttribute('aria-hidden', 'false');
-  loadEpisodes(item, 1);
+  loadAllEpisodes(item);
 }
 
 function closeDetails() {
@@ -279,7 +308,35 @@ async function queryAniList(filterPart, label) {
   return { items: mapAniList(data.data?.Page?.media), label };
 }
 
+async function loadLatestEpisodesFeed() {
+  setActivePill('latest');
+  statusText.textContent = 'جاري جلب أحدث الحلقات المضافة...';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const query = `query($now:Int){Page(page:1,perPage:30){airingSchedules(airingAt_lesser:$now,sort:TIME_DESC){episode airingAt media{${MEDIA_QUERY_FIELDS}}}}}`;
+  try {
+    const data = await fetchJson(ANILIST_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables: { now: nowSec } })
+    });
+    const seen = new Set();
+    const items = [];
+    for (const row of data?.data?.Page?.airingSchedules || []) {
+      if (!row?.media || seen.has(row.media.id)) continue;
+      seen.add(row.media.id);
+      const mapped = mapAniList([row.media])[0];
+      mapped.latestEpisodeNum = row.episode;
+      mapped.airing = `صدر مؤخراً: الحلقة #${row.episode} — ${new Date(row.airingAt * 1000).toLocaleString('ar-EG')}`;
+      items.push(mapped);
+    }
+    renderCards(items, 'أحدث الحلقات الصادرة', 'ANILIST LIVE');
+  } catch (e) {
+    renderError(`تعذر جلب أحدث الحلقات: ${e.message}`);
+  }
+}
+
 async function loadFeed(mode = 'season') {
+  if (mode === 'latest') return loadLatestEpisodesFeed();
   setActivePill(mode);
   statusText.textContent = 'جاري تحميل القائمة...';
   const sortMap = {
@@ -346,10 +403,12 @@ async function searchAnime() {
 document.getElementById('searchBtn').addEventListener('click', searchAnime);
 searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') searchAnime(); });
 pills.season.addEventListener('click', () => { daySelect.value = ''; loadFeed('season'); });
+pills.latest.addEventListener('click', () => { daySelect.value = ''; loadFeed('latest'); });
 pills.trending.addEventListener('click', () => { daySelect.value = ''; loadFeed('trending'); });
 pills.top.addEventListener('click', () => { daySelect.value = ''; loadFeed('top'); });
 document.getElementById('retryBtn').addEventListener('click', () => loadFeed(currentMode));
 daySelect.addEventListener('change', e => loadScheduleByDay(e.target.value));
+epFilterInput.addEventListener('input', e => renderEpisodesFiltered(e.target.value));
 document.getElementById('closeModal').addEventListener('click', closeDetails);
 modal.addEventListener('click', e => { if (e.target === modal) closeDetails(); });
 

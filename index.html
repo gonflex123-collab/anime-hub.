@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=12" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -18,12 +18,13 @@
         <span class="brand-dot"></span>
         <div>
           <div class="brand-name">SOLO HUB</div>
-          <div class="brand-sub">اكتشاف الأنمي · مواعيد · تريلرات رسمية</div>
+          <div class="brand-sub">اكتشاف الأنمي · كل الحلقات · أحدث الإصدارات</div>
         </div>
       </div>
 
       <div class="nav-pills">
         <button class="pill active" id="seasonBtn" type="button">الموسم الحالي</button>
+        <button class="pill" id="latestEpBtn" type="button">أحدث الحلقات</button>
         <button class="pill" id="trendingBtn" type="button">الأكثر رواجاً</button>
         <button class="pill" id="topBtn" type="button">الأعلى تقييماً</button>
       </div>
@@ -32,11 +33,11 @@
 
   <section class="hero">
     <div class="hero-inner">
-      <h1>اكتشف أحدث الأنميات بواجهة <span>فائقة السرعة</span></h1>
-      <p>بيانات مباشرة من AniList مع احتياطي Kitsu وتجربة تصفح داكنة مصممة للموبايل والكمبيوتر.</p>
+      <h1>اكتشف أحدث الأنميات وكل الحلقات <span>تلقائياً</span></h1>
+      <p>سحب مباشر لقوائم الحلقات الكاملة ومواعيد الحلقات الجديدة مع مواسم الأنمي المرتبطة.</p>
 
       <div class="search-box">
-        <input type="text" id="searchInput" placeholder="ابحث عن أنمي (Solo Leveling, Black Clover, Frieren)..." autocomplete="off" />
+        <input type="text" id="searchInput" placeholder="ابحث عن أنمي (Black Clover, One Piece, Solo Leveling)..." autocomplete="off" />
         <button id="searchBtn" type="button">بحث</button>
       </div>
 
@@ -51,7 +52,7 @@
           <option value="saturday">السبت</option>
           <option value="sunday">الأحد</option>
         </select>
-        <button class="ghost-btn" id="retryBtn" type="button">إعادة تحميل</button>
+        <button class="ghost-btn" id="retryBtn" type="button">تحديث فوري</button>
       </div>
     </div>
   </section>
@@ -59,7 +60,7 @@
   <main class="container">
     <div class="status-bar">
       <div class="status" id="statusText">جاري التهيئة...</div>
-      <div class="source-badge" id="sourceBadge">AUTO</div>
+      <div class="source-badge" id="sourceBadge">LIVE</div>
     </div>
 
     <div class="grid" id="animeGrid"></div>
@@ -71,17 +72,33 @@
         <div>
           <h2 id="modalTitle"></h2>
           <p id="modalMeta" class="modal-meta"></p>
+          <p id="modalAiring" class="modal-airing"></p>
         </div>
         <button class="close-btn" id="closeModal" type="button">✕</button>
       </div>
+
       <div class="trailer-wrap" id="trailerWrap" style="display:none;"></div>
       <p id="modalSynopsis" class="modal-synopsis"></p>
+
+      <div class="modal-section">
+        <h3>المواسم والأجزاء المرتبطة</h3>
+        <div class="relations-list" id="relationsList">جاري التحميل...</div>
+      </div>
+
+      <div class="modal-section">
+        <div class="ep-header">
+          <h3>جميع الحلقات (<span id="epCount">0</span>)</h3>
+          <input type="text" id="epFilter" class="ep-filter" placeholder="فلترة برقم أو اسم حلقة..." />
+        </div>
+        <div class="episodes-grid" id="episodesList">جاري التحميل...</div>
+      </div>
+
       <a class="official-link" id="modalOfficialLink" href="#" target="_blank" rel="noopener noreferrer">
         فتح الصفحة الرسمية ↗
       </a>
     </div>
   </div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>
